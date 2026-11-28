@@ -2434,14 +2434,14 @@ if (typeof window !== "undefined") {
                       {/* CARTE CREDIT / SOLDE MAGASIN */}
                       {profile.desktop_balance !== undefined && profile.desktop_balance !== null && (
                         <div>
-                          {parseFloat(profile.desktop_balance) > 0.009 ? (
+                          {parseFloat(profile.desktop_balance) < -0.009 ? (
                             <div className="p-5 rounded-2xl bg-gradient-to-br from-rose-50 to-red-100/80 border-2 border-red-300 shadow-sm space-y-1.5">
                               <div className="flex items-center justify-between">
                                 <span className="text-xs font-bold text-red-700 uppercase tracking-wider">Solde Compte Magasin</span>
-                                <span className="text-xs px-2.5 py-0.5 rounded-full bg-red-600 text-white font-extrabold">🔴 Créance / À payer</span>
+                                <span className="text-xs px-2.5 py-0.5 rounded-full bg-red-600 text-white font-extrabold">🔴 Vous devez au magasin</span>
                               </div>
                               <div className="text-3xl font-black text-red-700 font-mono tracking-tight pt-1">
-                                Vous devez : {fmtMoney(profile.desktop_balance)}
+                                Vous devez : {fmtMoney(Math.abs(profile.desktop_balance))}
                               </div>
                               <p className="text-xs text-red-600 font-medium">
                                 Montant débiteur à régulariser lors de votre prochain passage au magasin ou livraison.
@@ -2453,14 +2453,14 @@ if (typeof window !== "undefined") {
                                 </div>
                               )}
                             </div>
-                          ) : parseFloat(profile.desktop_balance) < -0.009 ? (
+                          ) : parseFloat(profile.desktop_balance) > 0.009 ? (
                             <div className="p-5 rounded-2xl bg-gradient-to-br from-emerald-50 to-teal-100/80 border-2 border-emerald-300 shadow-sm space-y-1.5">
                               <div className="flex items-center justify-between">
                                 <span className="text-xs font-bold text-emerald-800 uppercase tracking-wider">Solde Compte Magasin</span>
-                                <span className="text-xs px-2.5 py-0.5 rounded-full bg-emerald-600 text-white font-extrabold">🟢 Avoir disponible</span>
+                                <span className="text-xs px-2.5 py-0.5 rounded-full bg-emerald-600 text-white font-extrabold">🟢 Le magasin vous doit</span>
                               </div>
                               <div className="text-3xl font-black text-emerald-700 font-mono tracking-tight pt-1">
-                                Le magasin vous doit : {fmtMoney(Math.abs(profile.desktop_balance))}
+                                Le magasin vous doit : {fmtMoney(profile.desktop_balance)}
                               </div>
                               <p className="text-xs text-emerald-700 font-medium">
                                 Vous disposez d'un avoir en votre faveur déductible sur vos prochains achats.
@@ -2628,8 +2628,8 @@ if (typeof window !== "undefined") {
                               <div className="flex flex-wrap items-center justify-between gap-2 pt-2 text-[11px] text-slate-500 border-t border-slate-100">
                                 <div>
                                   <span>Solde après bon : </span>
-                                  <span className={`font-mono font-bold ${parseFloat(h.solde) > 0.009 ? 'text-red-600' : 'text-emerald-700'}`}>
-                                    {parseFloat(h.solde) > 0.009 ? `🔴 Vous devez : ${fmtMoney(h.solde)}` : parseFloat(h.solde) < -0.009 ? `🟢 Le magasin vous doit : ${fmtMoney(Math.abs(h.solde))}` : "0 DA"}
+                                  <span className={`font-mono font-bold ${parseFloat(h.solde) < -0.009 ? 'text-red-600' : 'text-emerald-700'}`}>
+                                    {parseFloat(h.solde) < -0.009 ? `🔴 Vous devez : ${fmtMoney(Math.abs(h.solde))}` : parseFloat(h.solde) > 0.009 ? `🟢 Le magasin vous doit : ${fmtMoney(h.solde)}` : "0 DA"}
                                   </span>
                                 </div>
                                 <a

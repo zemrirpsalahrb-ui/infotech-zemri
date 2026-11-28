@@ -346,15 +346,15 @@ def generate_bon_pdf(bon_data, store_info=None):
 
     # Ancien Solde du client (affiché si client enregistré ou ancien != 0)
     if not is_passager or ancien != Decimal("0.00"):
-        if ancien > Decimal("0.009"):
+        if ancien < -Decimal("0.009"):
             p_anc_val = ParagraphStyle("AncVal", parent=totaux_val, textColor=colors.HexColor("#dc2626"))
             totaux_rows.append(
-                [Paragraph("Ancien solde (Il nous doit) :", totaux_label), Paragraph(fmt_currency(ancien), p_anc_val)]
+                [Paragraph("Ancien solde (Il nous doit) :", totaux_label), Paragraph(fmt_currency(abs(ancien)), p_anc_val)]
             )
-        elif ancien < -Decimal("0.009"):
+        elif ancien > Decimal("0.009"):
             p_anc_val = ParagraphStyle("AncVal", parent=totaux_val, textColor=colors.HexColor("#16a34a"))
             totaux_rows.append(
-                [Paragraph("Ancien solde (Avoir client) :", totaux_label), Paragraph(fmt_currency(abs(ancien)), p_anc_val)]
+                [Paragraph("Ancien solde (On lui doit) :", totaux_label), Paragraph(fmt_currency(ancien), p_anc_val)]
             )
         else:
             totaux_rows.append(
@@ -363,7 +363,7 @@ def generate_bon_pdf(bon_data, store_info=None):
 
     # Nouveau Solde du client (affiché si client enregistré ou nouveau != 0)
     if not is_passager or nouveau != Decimal("0.00"):
-        if nouveau > Decimal("0.009"):
+        if nouveau < -Decimal("0.009"):
             p_nouv_val = ParagraphStyle(
                 "NouvDetteVal",
                 parent=totaux_val,
@@ -372,9 +372,9 @@ def generate_bon_pdf(bon_data, store_info=None):
                 fontSize=9.5,
             )
             totaux_rows.append(
-                [Paragraph("Nouveau solde (Il nous doit) :", totaux_label), Paragraph(fmt_currency(nouveau), p_nouv_val)]
+                [Paragraph("Nouveau solde (Il nous doit) :", totaux_label), Paragraph(fmt_currency(abs(nouveau)), p_nouv_val)]
             )
-        elif nouveau < -Decimal("0.009"):
+        elif nouveau > Decimal("0.009"):
             p_nouv_val = ParagraphStyle(
                 "NouvAvoirVal",
                 parent=totaux_val,
@@ -383,7 +383,7 @@ def generate_bon_pdf(bon_data, store_info=None):
                 fontSize=9.5,
             )
             totaux_rows.append(
-                [Paragraph("Nouveau solde (Avoir client) :", totaux_label), Paragraph(fmt_currency(abs(nouveau)), p_nouv_val)]
+                [Paragraph("Nouveau solde (On lui doit) :", totaux_label), Paragraph(fmt_currency(nouveau), p_nouv_val)]
             )
         else:
             p_nouv_val = ParagraphStyle(
