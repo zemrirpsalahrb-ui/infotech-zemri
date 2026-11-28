@@ -183,8 +183,11 @@
 
       const posNouveauSolde = useMemo(() => {
         const soldeActuel = Number(posClient?.solde || 0);
-        const diff = posPaidVal - posTotal;
-        return soldeActuel + diff;
+        // Formule LOGISZ exacte (VenteService) : nouveau = ancien + (total - verse)
+        // Positif (> 0) = Il nous doit
+        // Négatif (< 0) = On lui doit (Avoir)
+        const creditGenere = posTotal - posPaidVal;
+        return soldeActuel + creditGenere;
       }, [posClient, posPaidVal, posTotal]);
 
       const filteredPosClients = useMemo(() => {
@@ -904,11 +907,11 @@
                             {Number(posLastSuccess.credit_bon || 0) > 0.009 && (
                               <span className="text-amber-300 font-bold ml-1.5">| Crédit de ce bon : <strong className="text-white font-mono">{fmtMoney(posLastSuccess.credit_bon)}</strong></span>
                             )}
-                            {Number(posLastSuccess.nouveau_solde || 0) < -0.009 && (
-                              <span className="text-red-300 font-bold ml-1.5">| Solde Client : <strong className="text-red-200 font-mono">🔴 Il nous doit {fmtMoney(Math.abs(posLastSuccess.nouveau_solde))}</strong></span>
-                            )}
                             {Number(posLastSuccess.nouveau_solde || 0) > 0.009 && (
-                              <span className="text-emerald-300 font-bold ml-1.5">| Solde Client : <strong className="text-white font-mono">🟢 Avoir {fmtMoney(posLastSuccess.nouveau_solde)}</strong></span>
+                              <span className="text-red-300 font-bold ml-1.5">| Solde Client : <strong className="text-red-200 font-mono">🔴 Il nous doit {fmtMoney(posLastSuccess.nouveau_solde)}</strong></span>
+                            )}
+                            {Number(posLastSuccess.nouveau_solde || 0) < -0.009 && (
+                              <span className="text-emerald-300 font-bold ml-1.5">| Solde Client : <strong className="text-white font-mono">🟢 On lui doit (Avoir) {fmtMoney(Math.abs(posLastSuccess.nouveau_solde))}</strong></span>
                             )}
                           </p>
                         </div>
@@ -981,8 +984,8 @@
                         </div>
                         <div className="text-right">
                           <div className="text-[10px] uppercase tracking-wider text-slate-400 font-bold">Solde actuel</div>
-                          <div className={`font-mono text-xs font-extrabold ${Number(posClient?.solde || 0) < -0.009 ? 'text-red-600' : Number(posClient?.solde || 0) > 0.009 ? 'text-emerald-700' : 'text-slate-600'}`}>
-                            {Number(posClient?.solde || 0) < -0.009 ? `🔴 Il nous doit : ${fmtMoney(Math.abs(posClient.solde))}` : Number(posClient?.solde || 0) > 0.009 ? `🟢 Avoir : ${fmtMoney(posClient.solde)}` : "Soldé (0 DA)"}
+                          <div className={`font-mono text-xs font-extrabold ${Number(posClient?.solde || 0) > 0.009 ? 'text-red-600' : Number(posClient?.solde || 0) < -0.009 ? 'text-emerald-700' : 'text-slate-600'}`}>
+                            {Number(posClient?.solde || 0) > 0.009 ? `🔴 Il nous doit : ${fmtMoney(posClient.solde)}` : Number(posClient?.solde || 0) < -0.009 ? `🟢 On lui doit (Avoir) : ${fmtMoney(Math.abs(posClient.solde))}` : "Soldé (0 DA)"}
                           </div>
                         </div>
                       </div>
@@ -1009,8 +1012,8 @@
                                   <div className="font-bold text-slate-900">{c.nom}</div>
                                   <div className="text-[10px] text-slate-500 font-mono">{c.code_web || ""} {c.tel ? `• ${c.tel}` : ""}</div>
                                 </div>
-                                <div className={`font-mono font-bold text-[11px] ${Number(c.solde || 0) < -0.009 ? 'text-red-600' : 'text-emerald-700'}`}>
-                                  {Number(c.solde || 0) < -0.009 ? `-${fmtMoney(Math.abs(c.solde))}` : `+${fmtMoney(c.solde)}`}
+                                <div className={`font-mono font-bold text-[11px] ${Number(c.solde || 0) > 0.009 ? 'text-red-600' : 'text-emerald-700'}`}>
+                                  {Number(c.solde || 0) > 0.009 ? `🔴 Il nous doit ${fmtMoney(c.solde)}` : Number(c.solde || 0) < -0.009 ? `🟢 On lui doit ${fmtMoney(Math.abs(c.solde))}` : "0 DA"}
                                 </div>
                               </div>
                             ))}
@@ -1260,8 +1263,8 @@
                         {/* Nouveau Solde Client Calculé */}
                         <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 flex items-center justify-between text-xs">
                           <span className="font-bold text-slate-600">Nouveau Solde Prévu :</span>
-                          <span className={`font-mono font-extrabold ${posNouveauSolde < -0.009 ? 'text-red-600' : posNouveauSolde > 0.009 ? 'text-emerald-700' : 'text-slate-700'}`}>
-                            {posNouveauSolde < -0.009 ? `🔴 Il nous devra : ${fmtMoney(Math.abs(posNouveauSolde))}` : posNouveauSolde > 0.009 ? `🟢 Le magasin lui devra : ${fmtMoney(posNouveauSolde)}` : "Soldé (0 DA)"}
+                          <span className={`font-mono font-extrabold ${posNouveauSolde > 0.009 ? 'text-red-600' : posNouveauSolde < -0.009 ? 'text-emerald-700' : 'text-slate-700'}`}>
+                            {posNouveauSolde > 0.009 ? `🔴 Il nous devra : ${fmtMoney(posNouveauSolde)}` : posNouveauSolde < -0.009 ? `🟢 Le magasin lui devra : ${fmtMoney(Math.abs(posNouveauSolde))}` : "Soldé (0 DA)"}
                           </span>
                         </div>
 
@@ -1394,14 +1397,14 @@
                     className="card p-3.5 sm:p-4 border-l-4 border-l-red-500 bg-red-50/20 shadow-sm cursor-pointer hover:bg-red-50/40 transition"
                   >
                     <div className="text-[11px] font-bold text-red-700 uppercase tracking-wider flex items-center justify-between">
-                      <span>Ils nous doivent (-2000)</span>
+                      <span>Ils nous doivent (Créances)</span>
                       <span>👥</span>
                     </div>
                     <div className="text-xl sm:text-2xl font-black text-red-600 mt-1 font-mono">
                       {fmtMoney(storeMetrics?.total_creances_client)}
                     </div>
                     <div className="text-[11px] text-slate-500 font-medium mt-1 flex items-center justify-between">
-                      <span>On leur doit : <strong className="text-emerald-700 font-mono font-bold">{fmtMoney(storeMetrics?.total_on_leur_doit)}</strong></span>
+                      <span>On leur doit (Avoirs) : <strong className="text-emerald-700 font-mono font-bold">{fmtMoney(storeMetrics?.total_on_leur_doit)}</strong></span>
                       <span className="text-red-600 font-bold">Voir →</span>
                     </div>
                   </div>
@@ -1593,13 +1596,13 @@
                       onClick={() => setDebtFilter("debiteurs")}
                       className={`px-3 py-1 rounded-lg text-xs font-extrabold transition shrink-0 ${debtFilter === "debiteurs" ? "bg-red-600 text-white" : "bg-red-50 text-red-700"}`}
                     >
-                      🔴 Il nous doit (-2000) ({storeMetrics?.top_debtors?.filter(x => Number(x.solde) < -0.009).length || 0})
+                      🔴 Il nous doit ({storeMetrics?.top_debtors?.filter(x => Number(x.solde) > 0.009).length || 0})
                     </button>
                     <button
                       onClick={() => setDebtFilter("crediteurs")}
                       className={`px-3 py-1 rounded-lg text-xs font-extrabold transition shrink-0 ${debtFilter === "crediteurs" ? "bg-emerald-600 text-white" : "bg-emerald-50 text-emerald-700"}`}
                     >
-                      🟢 On lui doit (+2000) ({storeMetrics?.top_debtors?.filter(x => Number(x.solde) > 0.009).length || 0})
+                      🟢 On lui doit ({storeMetrics?.top_debtors?.filter(x => Number(x.solde) < -0.009).length || 0})
                     </button>
                   </div>
                 </div>
@@ -1608,8 +1611,8 @@
                   {(() => {
                     const list = (storeMetrics?.top_debtors || []).filter(c => {
                       const s = Number(c.solde || 0);
-                      if (debtFilter === "debiteurs" && s >= -0.009) return false;
-                      if (debtFilter === "crediteurs" && s <= 0.009) return false;
+                      if (debtFilter === "debiteurs" && s <= 0.009) return false;
+                      if (debtFilter === "crediteurs" && s >= -0.009) return false;
                       if (!debtSearch) return true;
                       const q = debtSearch.toLowerCase();
                       return (c.nom && c.nom.toLowerCase().includes(q))
@@ -1628,8 +1631,8 @@
 
                     return list.map((c, i) => {
                       const soldeNum = Number(c.solde || 0);
-                      const ilNousDoit = soldeNum < -0.009;
-                      const onLuiDoit = soldeNum > 0.009;
+                      const ilNousDoit = soldeNum > 0.009;
+                      const onLuiDoit = soldeNum < -0.009;
                       return (
                         <div key={c.ide || i} className="card p-3.5 bg-white border border-slate-200/80 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                           <div className="min-w-0 flex-1">
@@ -1656,12 +1659,12 @@
                             <div className="text-left sm:text-right">
                               {ilNousDoit && (
                                 <span className="inline-block px-2.5 py-1 rounded-xl text-xs sm:text-sm font-black font-mono bg-red-100 text-red-700 border border-red-200">
-                                  🔴 Il nous doit : {fmtMoney(-soldeNum)}
+                                  🔴 Il nous doit : {fmtMoney(soldeNum)}
                                 </span>
                               )}
                               {onLuiDoit && (
                                 <span className="inline-block px-2.5 py-1 rounded-xl text-xs sm:text-sm font-black font-mono bg-emerald-100 text-emerald-800 border border-emerald-200">
-                                  🟢 On lui doit : {fmtMoney(soldeNum)}
+                                  🟢 On lui doit : {fmtMoney(-soldeNum)}
                                 </span>
                               )}
                               {!ilNousDoit && !onLuiDoit && (

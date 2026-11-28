@@ -232,6 +232,7 @@ def generate_bon_pdf(bon_data, store_info=None):
     # ==========================================
     # 2. TABLEAU DES ARTICLES DU BON
     # ==========================================
+    # Colonnes : [Référence (30mm), Désignation (80mm), Qté (20mm), Prix unit (30mm), Total (30mm)] = 190mm
     tbl_data = [
         [
             Paragraph("Référence", tbl_header),
@@ -249,6 +250,7 @@ def generate_bon_pdf(bon_data, store_info=None):
         raw_art = str(bon_data.get("articles") or "").strip()
         parts = [p.strip() for p in raw_art.split(",") if p.strip()]
         for p in parts:
+            # Format habituel: "2.00x PRODUIT NOM" ou "PRODUIT NOM"
             qte = "1"
             nom_p = p
             if "x " in p:
@@ -263,6 +265,7 @@ def generate_bon_pdf(bon_data, store_info=None):
                 "total": "-",
             })
 
+    # Si toujours vide (ex: bon de versement direct)
     if not lignes:
         lignes.append({
             "ref": "-",
@@ -343,15 +346,15 @@ def generate_bon_pdf(bon_data, store_info=None):
 
     # Ancien Solde du client (affiché si client enregistré ou ancien != 0)
     if not is_passager or ancien != Decimal("0.00"):
-        if ancien < -Decimal("0.009"):
+        if ancien > Decimal("0.009"):
             p_anc_val = ParagraphStyle("AncVal", parent=totaux_val, textColor=colors.HexColor("#dc2626"))
             totaux_rows.append(
-                [Paragraph("Ancien solde (Dette) :", totaux_label), Paragraph(fmt_currency(abs(ancien)), p_anc_val)]
+                [Paragraph("Ancien solde (Il nous doit) :", totaux_label), Paragraph(fmt_currency(ancien), p_anc_val)]
             )
-        elif ancien > Decimal("0.009"):
+        elif ancien < -Decimal("0.009"):
             p_anc_val = ParagraphStyle("AncVal", parent=totaux_val, textColor=colors.HexColor("#16a34a"))
             totaux_rows.append(
-                [Paragraph("Ancien solde (Avoir) :", totaux_label), Paragraph(fmt_currency(ancien), p_anc_val)]
+                [Paragraph("Ancien solde (Avoir client) :", totaux_label), Paragraph(fmt_currency(abs(ancien)), p_anc_val)]
             )
         else:
             totaux_rows.append(
@@ -360,7 +363,7 @@ def generate_bon_pdf(bon_data, store_info=None):
 
     # Nouveau Solde du client (affiché si client enregistré ou nouveau != 0)
     if not is_passager or nouveau != Decimal("0.00"):
-        if nouveau < -Decimal("0.009"):
+        if nouveau > Decimal("0.009"):
             p_nouv_val = ParagraphStyle(
                 "NouvDetteVal",
                 parent=totaux_val,
@@ -369,9 +372,9 @@ def generate_bon_pdf(bon_data, store_info=None):
                 fontSize=9.5,
             )
             totaux_rows.append(
-                [Paragraph("Nouveau solde (Il nous doit) :", totaux_label), Paragraph(fmt_currency(abs(nouveau)), p_nouv_val)]
+                [Paragraph("Nouveau solde (Il nous doit) :", totaux_label), Paragraph(fmt_currency(nouveau), p_nouv_val)]
             )
-        elif nouveau > Decimal("0.009"):
+        elif nouveau < -Decimal("0.009"):
             p_nouv_val = ParagraphStyle(
                 "NouvAvoirVal",
                 parent=totaux_val,
@@ -380,7 +383,7 @@ def generate_bon_pdf(bon_data, store_info=None):
                 fontSize=9.5,
             )
             totaux_rows.append(
-                [Paragraph("Nouveau solde (Avoir client) :", totaux_label), Paragraph(fmt_currency(nouveau), p_nouv_val)]
+                [Paragraph("Nouveau solde (Avoir client) :", totaux_label), Paragraph(fmt_currency(abs(nouveau)), p_nouv_val)]
             )
         else:
             p_nouv_val = ParagraphStyle(
@@ -407,12 +410,14 @@ def generate_bon_pdf(bon_data, store_info=None):
         ],
     )
 
+    # Bloc inférieur : Mention légale / remerciement à gauche, tableau totaux à droite
     footer_text = [
         Paragraph("Document délivré par le logiciel de caisse LOGISZ.", store_meta),
         Paragraph("Les marchandises vendues ne sont ni reprises ni échangées après 48h.", store_meta),
         Paragraph("Merci pour votre confiance !", ParagraphStyle("Merci", parent=store_meta, fontName="Helvetica-Bold", textColor=colors.HexColor("#0f172a"))),
     ]
 
+    # Tentative d'ajout du code barre bon
     try:
         clean_code = "".join(c for c in str(n_bon) if c.isalnum())
         if clean_code:
