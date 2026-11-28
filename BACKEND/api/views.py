@@ -1808,6 +1808,7 @@ class BonPdfDownloadView(APIView):
         if not clean_bon:
             return Response({"error": "Numéro de bon manquant."}, status=status.HTTP_400_BAD_REQUEST)
 
+        # Authentification utilisateur (Bearer ou ?token=)
         user = None
         if request.user and request.user.is_authenticated:
             user = request.user
@@ -2063,7 +2064,7 @@ class AdminCreateSaleView(APIView):
         elif data.get("ancien_solde") is not None and not is_passager:
             ancien_solde = to_dec(data.get("ancien_solde", 0))
 
-        diff = amount_paid - subtotal
+        diff = subtotal - amount_paid
         nouveau_solde = Decimal("0.00") if is_passager else (ancien_solde + diff)
         credit_bon = max(Decimal("0.00"), subtotal - amount_paid)
 

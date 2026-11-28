@@ -183,9 +183,9 @@
 
       const posNouveauSolde = useMemo(() => {
         const soldeActuel = Number(posClient?.solde || 0);
-        // Règle du magasin : + = on lui doit (avoir), - = il nous doit
-        // Donc un bon à crédit diminue le solde vers le négatif : nouveau = ancien + (versé - total)
-        const diff = posPaidVal - posTotal;
+        // Formule exacte du magasin : nouveau = ancien + (total du bon - montant versé)
+        // Exemple : Mohamed Mascara a 800 000 DA, prend 5 000 DA à crédit (versé = 0) -> devient 805 000 DA
+        const diff = posTotal - posPaidVal;
         return soldeActuel + diff;
       }, [posClient, posPaidVal, posTotal]);
 
