@@ -166,7 +166,7 @@
       const [posSearchProd, setPosSearchProd] = useState("");
       const [posCart, setPosCart] = useState([]);
       const [posPaymentMethod, setPosPaymentMethod] = useState("PAY_AT_STORE");
-      const [posAmountPaid, setPosAmountPaid] = useState("");
+      const [posAmountPaid, setPosAmountPaid] = useState("0");
       const [posNotes, setPosNotes] = useState("");
       const [posSubmitting, setPosSubmitting] = useState(false);
       const [posLastSuccess, setPosLastSuccess] = useState(null);
@@ -176,9 +176,10 @@
       }, [posCart]);
 
       const posPaidVal = useMemo(() => {
-        if (posAmountPaid === "" || posAmountPaid === null) return posTotal;
-        return Number(posAmountPaid || 0);
-      }, [posAmountPaid, posTotal]);
+        if (posAmountPaid === "" || posAmountPaid === null) return 0;
+        const n = Number(posAmountPaid);
+        return isNaN(n) ? 0 : Math.max(0, n);
+      }, [posAmountPaid]);
 
       const posNouveauSolde = useMemo(() => {
         const soldeActuel = Number(posClient?.solde || 0);
@@ -293,7 +294,7 @@
           setPosLastSuccess(data);
           showToast(data.message || "Vente enregistrée avec succès !", "success");
           setPosCart([]);
-          setPosAmountPaid("");
+          setPosAmountPaid("0");
           setPosNotes("");
           reloadStoreMetrics();
           loadAllData();
@@ -1178,33 +1179,82 @@
                         </div>
 
                         {/* Montant Versé */}
-                        <div className="space-y-1.5">
+                        <div className="space-y-2.5 p-3 rounded-xl bg-slate-50 border border-slate-200">
                           <div className="flex items-center justify-between text-xs">
-                            <label className="font-bold text-slate-700">Montant Versé (Espèces / Caisse) :</label>
-                            <div className="flex gap-1">
-                              <button
-                                type="button"
-                                onClick={() => setPosAmountPaid(posTotal)}
-                                className="text-[10px] font-bold px-2 py-0.5 rounded bg-emerald-100 text-emerald-800 hover:bg-emerald-200"
-                              >
-                                Totalité
-                              </button>
+                            <label className="font-extrabold text-slate-800 flex items-center gap-1.5">
+                              <span>💵</span>
+                              <span>Montant Versé par le Client :</span>
+                            </label>
+                            <span className="text-[10px] font-bold text-slate-500 bg-slate-200/80 px-2 py-0.5 rounded-full">
+                              Par défaut : 0 DA (Crédit)
+                            </span>
+                          </div>
+
+                          {/* Case à cocher : Tout payé en espèces */}
+                          <label className={`flex items-center gap-2.5 p-2.5 rounded-xl border transition cursor-pointer select-none ${posTotal > 0 && posPaidVal >= posTotal ? 'bg-emerald-50 border-emerald-400 text-emerald-900' : 'bg-white border-slate-300 hover:bg-slate-50 text-slate-700'}`}>
+                            <input
+                              type="checkbox"
+                              checked={posTotal > 0 && posPaidVal >= posTotal}
+                              onChange={e => {
+                                if (e.target.checked) {
+                                  setPosAmountPaid(posTotal);
+                                } else {
+                                  setPosAmountPaid(0);
+                                }
+                              }}
+                              className="w-4 h-4 text-emerald-600 rounded border-slate-300 focus:ring-emerald-500 cursor-pointer"
+                            />
+                            <div className="flex-1 flex items-center justify-between text-xs">
+                              <span className="font-extrabold">Cocher si le client a payé la totalité</span>
+                              <span className="font-mono font-black text-emerald-700">{fmtMoney(posTotal)}</span>
+                            </div>
+                          </label>
+
+                          {/* Boutons rapides & Champ de saisie */}
+                          <div className="space-y-1.5">
+                            <div className="flex gap-1.5">
                               <button
                                 type="button"
                                 onClick={() => setPosAmountPaid(0)}
-                                className="text-[10px] font-bold px-2 py-0.5 rounded bg-red-100 text-red-800 hover:bg-red-200"
+                                className={`flex-1 text-[11px] font-extrabold py-1.5 px-2 rounded-lg border transition ${posPaidVal === 0 ? 'bg-red-600 text-white border-red-700 shadow-sm' : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-100'}`}
                               >
-                                0 DA (Crédit)
+                                0 DA (Crédit total)
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setPosAmountPaid(posTotal)}
+                                className={`flex-1 text-[11px] font-extrabold py-1.5 px-2 rounded-lg border transition ${posTotal > 0 && posPaidVal === posTotal ? 'bg-emerald-600 text-white border-emerald-700 shadow-sm' : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-100'}`}
+                              >
+                                Tout payé ({fmtMoney(posTotal)})
                               </button>
                             </div>
+                            <div className="relative">
+                              <input
+                                type="number"
+                                min="0"
+                                step="any"
+                                placeholder="0 DA"
+                                value={posAmountPaid}
+                                onChange={e => setPosAmountPaid(e.target.value)}
+                                className="w-full pl-3.5 pr-12 py-2 rounded-xl border border-slate-300 font-mono font-black text-base text-slate-900 focus:ring-2 focus:ring-blue-500 bg-white"
+                              />
+                              <span className="absolute right-3.5 top-1/2 -translate-y-1/2 text-xs font-bold text-slate-400 pointer-events-none">DA</span>
+                            </div>
                           </div>
-                          <input
-                            type="number"
-                            placeholder={posTotal}
-                            value={posAmountPaid}
-                            onChange={e => setPosAmountPaid(e.target.value)}
-                            className="w-full px-3.5 py-2 rounded-xl border border-slate-300 font-mono font-extrabold text-sm text-slate-900 focus:ring-2 focus:ring-blue-500"
-                          />
+
+                          {/* Indicateur visuel immédiat Crédit vs Soldé */}
+                          {posTotal > posPaidVal && (
+                            <div className="p-2 rounded-lg bg-red-100/80 border border-red-300 text-xs flex items-center justify-between text-red-900 font-bold">
+                              <span>⚠️ Crédit accordé sur ce bon :</span>
+                              <span className="font-mono font-black text-red-700">{fmtMoney(posTotal - posPaidVal)}</span>
+                            </div>
+                          )}
+                          {posTotal > 0 && posPaidVal >= posTotal && (
+                            <div className="p-2 rounded-lg bg-emerald-100/80 border border-emerald-300 text-xs flex items-center justify-between text-emerald-900 font-bold">
+                              <span>✓ Bon réglé intégralement (Aucun crédit) :</span>
+                              <span className="font-mono font-black text-emerald-700">{fmtMoney(posPaidVal)}</span>
+                            </div>
+                          )}
                         </div>
 
                         {/* Nouveau Solde Client Calculé */}
