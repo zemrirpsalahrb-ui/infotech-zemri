@@ -211,6 +211,7 @@
 
       function addToPosCart(prod) {
         const price = Number(prod.price || prod.public_price || 0);
+        const cost = Number(prod.cost_price || 0);
         setPosCart(prev => {
           const idx = prev.findIndex(item => item.product_id === prod.id);
           if (idx >= 0) {
@@ -225,6 +226,7 @@
             name: prod.name,
             quantity: 1,
             unit_price: price,
+            cost_price: cost,
             line_total: price,
             stock: prod.physical_stock || prod.stock_quantity || 0,
             image: prod.primary_image || (prod.images && prod.images[0]?.image) || ""
@@ -1067,8 +1069,15 @@
                                     {stockNum <= 0 ? "Rupture" : `Qté: ${stockNum}`}
                                   </span>
                                 </div>
-                                <div className="text-xs font-extrabold text-blue-700 font-mono mt-0.5">
-                                  {fmtMoney(p.price || p.public_price)}
+                                <div className="flex items-center gap-2 mt-0.5 flex-wrap">
+                                  <div className="text-xs font-extrabold text-blue-700 font-mono">
+                                    {fmtMoney(p.price || p.public_price)}
+                                  </div>
+                                  {Number(p.cost_price || 0) > 0 && (
+                                    <span className="text-[10px] bg-amber-50 text-amber-800 font-bold px-1.5 py-0.5 rounded border border-amber-200">
+                                      Achat: {fmtMoney(p.cost_price)}
+                                    </span>
+                                  )}
                                 </div>
                               </div>
                               <button
@@ -1167,6 +1176,14 @@
                                     {fmtMoney(it.line_total)}
                                   </span>
                                 </div>
+                              </div>
+
+                              {/* PRIX D'ACHAT ET MARGE INSTANTANEE */}
+                              <div className="flex items-center justify-between text-[11px] text-slate-500 pt-1 px-1 border-t border-slate-200/60 mt-1">
+                                <span>P. Achat : <strong className="text-amber-800 font-mono">{fmtMoney(it.cost_price || 0)}</strong></span>
+                                <span>Marge : <strong className={(Number(it.unit_price) - Number(it.cost_price || 0)) >= 0 ? "text-emerald-700 font-mono" : "text-red-600 font-mono"}>
+                                  {fmtMoney(Number(it.unit_price) - Number(it.cost_price || 0))}
+                                </strong></span>
                               </div>
                             </div>
                           ))}
@@ -2065,6 +2082,11 @@
                                 <span className="text-[11px] text-slate-500 font-semibold">
                                   (Gros : {fmtMoney(p.tier_prices?.reseller_price ?? p.public_price)})
                                 </span>
+                                {Number(p.cost_price || 0) > 0 && (
+                                  <span className="text-[10px] bg-amber-50 text-amber-800 font-bold px-1.5 py-0.5 rounded border border-amber-200">
+                                    Achat: {fmtMoney(p.cost_price)}
+                                  </span>
+                                )}
                                 <span className="text-blue-600 text-xs font-bold">✏️</span>
                               </div>
                               <div className="text-[10px] text-slate-400">
@@ -2212,6 +2234,9 @@
                                   <span className="text-xs">✏️</span>
                                 </div>
                                 <div className="text-xs text-slate-500">Gros : {fmtMoney(p.tier_prices?.reseller_price ?? p.public_price)}</div>
+                                {Number(p.cost_price || 0) > 0 && (
+                                  <div className="text-[10px] text-amber-800 font-semibold mt-0.5">Achat : {fmtMoney(p.cost_price)}</div>
+                                )}
                               </td>
                               <td className="p-3.5 text-center">
                                 <button
@@ -2454,6 +2479,12 @@
                 </div>
 
                 <div className="space-y-3.5">
+                  {Number(quickPriceProd.cost_price || 0) > 0 && (
+                    <div className="p-2.5 rounded-xl bg-amber-50 border border-amber-200 flex items-center justify-between text-xs">
+                      <span className="font-bold text-amber-900">Prix d'Achat (Coût) :</span>
+                      <span className="font-mono font-extrabold text-amber-900 text-sm">{fmtMoney(quickPriceProd.cost_price)}</span>
+                    </div>
+                  )}
                   <div>
                     <label className="text-xs font-bold text-slate-700 block mb-1">
                       Prix de Vente Détail / Public (DA) *

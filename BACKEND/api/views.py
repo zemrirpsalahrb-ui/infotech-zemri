@@ -1009,6 +1009,7 @@ class DesktopSyncProductsView(APIView):
 
             prix_vente = to_dec(item.get("prix_vente"), "0.00")
             prix_gros = to_dec(item.get("prix_gros"), "0.00")
+            prix_achat = to_dec(item.get("prix_achat"), "0.00")
             if prix_gros <= Decimal("0.00") or prix_gros > prix_vente:
                 prix_gros = prix_vente
             qte = to_dec(item.get("qte"), "0.00")
@@ -1049,6 +1050,8 @@ class DesktopSyncProductsView(APIView):
                     prod.kit_channels = kit_ch
                 prod.public_price = prix_vente
                 prod.reseller_price = prix_gros
+                if prix_achat > Decimal("0.00") or prod.cost_price <= Decimal("0.00"):
+                    prod.cost_price = prix_achat
                 # Update installer_price proportionally if not custom overridden
                 if prod.installer_price <= Decimal("0.00") or prod.installer_price > prix_vente:
                     prod.installer_price = prix_gros if prix_gros < prix_vente else prix_vente
@@ -1067,6 +1070,7 @@ class DesktopSyncProductsView(APIView):
                     brand=brand_obj,
                     brand_raw=marque,
                     public_price=prix_vente,
+                    cost_price=prix_achat,
                     installer_price=installer_p,
                     reseller_price=prix_gros,
                     physical_stock=qte,

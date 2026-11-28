@@ -130,6 +130,7 @@ class Product(models.Model):
 
     # Multi-tier Pricing (DA)
     public_price = models.DecimalField(max_digits=14, decimal_places=2, default=Decimal("0.00"))
+    cost_price = models.DecimalField(max_digits=14, decimal_places=2, default=Decimal("0.00"))
     installer_price = models.DecimalField(max_digits=14, decimal_places=2, default=Decimal("0.00"))
     reseller_price = models.DecimalField(max_digits=14, decimal_places=2, default=Decimal("0.00"))
     promo_price = models.DecimalField(max_digits=14, decimal_places=2, null=True, blank=True)

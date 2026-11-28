@@ -154,6 +154,7 @@ class ProductSerializer(serializers.ModelSerializer):
     effective_price = serializers.SerializerMethodField()
     applied_tier = serializers.SerializerMethodField()
     tier_prices = serializers.SerializerMethodField()
+    cost_price = serializers.SerializerMethodField()
     avg_rating = serializers.SerializerMethodField()
     review_count = serializers.SerializerMethodField()
     approved_reviews = serializers.SerializerMethodField()
@@ -177,6 +178,7 @@ class ProductSerializer(serializers.ModelSerializer):
             "effective_price",
             "applied_tier",
             "tier_prices",
+            "cost_price",
             "tva_rate",
             "physical_stock",
             "reserved_stock",
@@ -238,7 +240,7 @@ class ProductSerializer(serializers.ModelSerializer):
         request = self.context.get("request")
         tier = get_request_tier(request)
         user = getattr(request, "user", None)
-        is_admin = bool(user and user.is_authenticated and (user.is_staff or user.is_superuser))
+        is_admin = bool(user and user.is_authenticated and (user.is_staff or user.is_superuser or getattr(getattr(user, "profile", None), "account_type", "") == "ADMIN"))
         data = {
             "public_price": float(obj.public_price),
             "promo_price": float(obj.promo_price) if obj.promo_price else None,
@@ -249,6 +251,16 @@ class ProductSerializer(serializers.ModelSerializer):
             data["reseller_price"] = float(obj.reseller_price)
             data["special_price"] = float(obj.special_price) if obj.special_price else None
         return data
+
+    def get_cost_price(self, obj):
+        """
+        Purchase/Cost price is strictly confidential and reserved for staff/admin dashboard.
+        """
+        request = self.context.get("request")
+        user = getattr(request, "user", None)
+        if user and user.is_authenticated and (user.is_staff or user.is_superuser or getattr(getattr(user, "profile", None), "account_type", "") == "ADMIN"):
+            return float(obj.cost_price) if obj.cost_price else 0.0
+        return 0.0
 
     def get_avg_rating(self, obj):
         approved = [r.rating for r in obj.reviews.all() if r.status == "APPROVED"]
