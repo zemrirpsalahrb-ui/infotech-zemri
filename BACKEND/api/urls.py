@@ -34,6 +34,7 @@ from .views import (
     HealthCheckView,
     BonPdfDownloadView,
     AdminCreateSaleView,
+    AdminClientReglementView,
 )
 
 urlpatterns = [
@@ -86,6 +87,7 @@ urlpatterns = [
     path("admin/reviews/<int:review_id>/moderate/", AdminReviewModerationView.as_view(), name="admin-review-moderate"),
     path("admin/resources/<str:resource_type>/", AdminCategoryBannerManageView.as_view(), name="admin-resources"),
     path("admin/sales/create/", AdminCreateSaleView.as_view(), name="admin-sales-create"),
+    path("admin/clients/reglement/", AdminClientReglementView.as_view(), name="admin-clients-reglement"),
 
     # Keep-alive Health Check
     path("health/", HealthCheckView.as_view(), name="health-check"),

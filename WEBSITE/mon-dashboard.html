@@ -171,6 +171,18 @@
       const [posSubmitting, setPosSubmitting] = useState(false);
       const [posLastSuccess, setPosLastSuccess] = useState(null);
 
+      // ==================== ÉTAT RÈGLEMENT / VERSEMENT CRÉDIT CLIENT ====================
+      const [reglementModal, setReglementModal] = useState({
+        open: false,
+        client: null,
+        client_name: "",
+        amount: "",
+        notes: "",
+        payment_method: "ESPECES",
+        submitting: false,
+      });
+      const [reglementSuccess, setReglementSuccess] = useState(null);
+
       const posTotal = useMemo(() => {
         return posCart.reduce((acc, it) => acc + (Number(it.quantity || 0) * Number(it.unit_price || 0)), 0);
       }, [posCart]);
@@ -308,6 +320,68 @@
           setPosSubmitting(false);
         }
       }
+
+      const openReglementModal = (client = null) => {
+        let initialAmount = "";
+        if (client) {
+          const s = Number(client.solde || 0);
+          if (s < -0.009) {
+            initialAmount = String(Math.round(Math.abs(s)));
+          }
+        }
+        setReglementModal({
+          open: true,
+          client: client || null,
+          client_name: client ? client.nom : "",
+          amount: initialAmount,
+          notes: "",
+          payment_method: "ESPECES",
+          submitting: false,
+        });
+      };
+
+      const handleReglementSubmit = async (e) => {
+        if (e) e.preventDefault();
+        const cName = reglementModal.client ? reglementModal.client.nom : reglementModal.client_name;
+        if (!cName || !cName.trim()) {
+          showToast("Veuillez sélectionner ou indiquer le nom du client.", "error");
+          return;
+        }
+        const amt = parseFloat(reglementModal.amount);
+        if (isNaN(amt) || amt <= 0) {
+          showToast("Veuillez saisir un montant valide supérieur à 0 DA.", "error");
+          return;
+        }
+
+        setReglementModal(prev => ({ ...prev, submitting: true }));
+        try {
+          const payload = {
+            client_name: cName.trim(),
+            amount: amt,
+            notes: reglementModal.notes || "Règlement de crédit depuis le Dashboard Web",
+            payment_method: reglementModal.payment_method || "ESPECES",
+          };
+          const res = await fetch(`${API_BASE}/admin/clients/reglement/`, {
+            method: "POST",
+            headers: authHeaders,
+            body: JSON.stringify(payload),
+          });
+          const data = await res.json();
+          if (!res.ok) {
+            throw new Error(data.error || "Erreur lors du versement.");
+          }
+
+          setReglementSuccess(data);
+          showToast(`✓ Versement de ${fmtMoney(amt)} validé avec succès (Bon N° ${data.bon_number})`, "success");
+          setReglementModal(prev => ({ ...prev, open: false }));
+          reloadStoreMetrics();
+          loadAllData();
+        } catch (err) {
+          showToast(err.message, "error");
+        } finally {
+          setReglementModal(prev => ({ ...prev, submitting: false }));
+        }
+      };
 
 
       const showToast = (msg, type = "success") => {
@@ -1574,12 +1648,21 @@
                         Total dû par les clients : <strong className="text-red-600 font-mono font-extrabold">{fmtMoney(storeMetrics?.total_creances_client)}</strong>
                       </p>
                     </div>
-                    <button
-                      onClick={reloadStoreMetrics}
-                      className="btn-touch px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold self-start sm:self-auto flex items-center gap-1.5"
-                    >
-                      <span>🔄</span> Actualiser
-                    </button>
+                    <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
+                      <button
+                        onClick={() => openReglementModal(null)}
+                        className="btn-touch px-3.5 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-700 active:scale-95 text-white text-xs font-extrabold flex items-center gap-1.5 shadow-sm"
+                        title="Enregistrer un versement client"
+                      >
+                        <span>💵</span> Nouveau Versement / Règlement
+                      </button>
+                      <button
+                        onClick={reloadStoreMetrics}
+                        className="btn-touch px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold flex items-center gap-1.5"
+                      >
+                        <span>🔄</span> Actualiser
+                      </button>
+                    </div>
                   </div>
 
                   <div className="relative w-full">
@@ -1690,15 +1773,26 @@
                               )}
                             </div>
 
-                            {c.tel && c.tel !== "/" && (
-                              <a
-                                href={`tel:${c.tel.replace(/[^0-9+]/g, '')}`}
-                                className="btn-touch px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 active:scale-95 text-white font-extrabold text-xs flex items-center gap-1.5 shadow-sm shrink-0"
+                            <div className="flex items-center gap-1.5 shrink-0">
+                              <button
+                                onClick={() => openReglementModal(c)}
+                                className="btn-touch px-3 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 active:scale-95 text-white font-extrabold text-xs flex items-center gap-1.5 shadow-sm"
+                                title="Enregistrer un versement / règlement pour ce client"
                               >
-                                <span>📞</span>
-                                <span>Appeler</span>
-                              </a>
-                            )}
+                                <span>💵</span>
+                                <span>Régler</span>
+                              </button>
+
+                              {c.tel && c.tel !== "/" && (
+                                <a
+                                  href={`tel:${c.tel.replace(/[^0-9+]/g, '')}`}
+                                  className="btn-touch px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 active:scale-95 text-white font-extrabold text-xs flex items-center gap-1.5 shadow-sm"
+                                >
+                                  <span>📞</span>
+                                  <span>Appeler</span>
+                                </a>
+                              )}
+                            </div>
                           </div>
                         </div>
                       );
@@ -2742,6 +2836,228 @@
               </form>
             </div>
           )}
+          {/* ==================== MODAL RÈGLEMENT / VERSEMENT CLIENT ==================== */}
+          {reglementModal.open && (
+            <div className="fixed inset-0 z-[60] bg-slate-900/70 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4" onClick={() => !reglementModal.submitting && setReglementModal(prev => ({ ...prev, open: false }))}>
+              <form onSubmit={handleReglementSubmit} className="card w-full sm:max-w-lg p-5 space-y-4 rounded-t-3xl sm:rounded-2xl max-h-[90vh] overflow-y-auto" onClick={e => e.stopPropagation()}>
+                <div className="flex items-center justify-between border-b pb-3 border-slate-100">
+                  <h3 className="text-base sm:text-lg font-extrabold text-slate-900 flex items-center gap-2">
+                    <span>💵</span> Règlement de Crédit Client (Versement)
+                  </h3>
+                  <button type="button" onClick={() => setReglementModal(prev => ({ ...prev, open: false }))} className="p-1 rounded-lg text-slate-400 hover:text-slate-600">
+                    ✕
+                  </button>
+                </div>
+
+                {/* Choix ou Affichage Client */}
+                <div className="space-y-1.5">
+                  <label className="text-xs font-bold text-slate-700 block">Client concerné *</label>
+                  {reglementModal.client ? (
+                    <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 flex items-center justify-between">
+                      <div>
+                        <div className="font-extrabold text-slate-900">{reglementModal.client.nom}</div>
+                        <div className="text-xs text-slate-500 font-mono mt-0.5">📞 {reglementModal.client.tel || "Pas de numéro"}</div>
+                      </div>
+                      <div className="text-right">
+                        <span className="text-[10px] uppercase font-bold text-slate-400 block">Dette actuelle</span>
+                        <span className={`text-xs sm:text-sm font-black font-mono ${Number(reglementModal.client.solde || 0) < 0 ? "text-red-600" : "text-emerald-700"}`}>
+                          {fmtMoney(Math.abs(Number(reglementModal.client.solde || 0)))}
+                        </span>
+                      </div>
+                    </div>
+                  ) : (
+                    <div>
+                      <input
+                        type="text"
+                        required
+                        list="client-suggestions"
+                        placeholder="Tapez le nom du client..."
+                        value={reglementModal.client_name}
+                        onChange={e => {
+                          const val = e.target.value;
+                          const found = (storeMetrics?.top_debtors || []).find(c => c.nom && c.nom.toLowerCase() === val.toLowerCase());
+                          setReglementModal(prev => ({
+                            ...prev,
+                            client_name: val,
+                            client: found || null,
+                            amount: found && Number(found.solde || 0) < 0 ? String(Math.round(Math.abs(Number(found.solde)))) : prev.amount
+                          }));
+                        }}
+                        className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm focus:ring-2 focus:ring-blue-500 focus:outline-none"
+                      />
+                      <datalist id="client-suggestions">
+                        {(storeMetrics?.top_debtors || []).map((c, idx) => (
+                          <option key={idx} value={c.nom}>
+                            {c.nom} {Number(c.solde || 0) < 0 ? `(Doit: ${fmtMoney(Math.abs(Number(c.solde)))})` : ""}
+                          </option>
+                        ))}
+                      </datalist>
+                    </div>
+                  )}
+                </div>
+
+                {/* Montant Versé */}
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between">
+                    <label className="text-xs font-bold text-slate-700">Montant versé par le client (DA) *</label>
+                    {reglementModal.client && Number(reglementModal.client.solde || 0) < -0.009 && (
+                      <button
+                        type="button"
+                        onClick={() => setReglementModal(prev => ({ ...prev, amount: String(Math.round(Math.abs(Number(reglementModal.client.solde)))) }))}
+                        className="text-[11px] font-extrabold text-blue-600 hover:underline"
+                      >
+                        ⚡ Solder la totalité ({fmtMoney(Math.abs(Number(reglementModal.client.solde)))})
+                      </button>
+                    )}
+                  </div>
+                  <input
+                    type="number"
+                    step="0.01"
+                    min="1"
+                    required
+                    placeholder="0.00"
+                    value={reglementModal.amount}
+                    onChange={e => setReglementModal(prev => ({ ...prev, amount: e.target.value }))}
+                    className="w-full px-4 py-3 rounded-xl border-2 border-blue-500 font-mono font-black text-xl text-blue-900 bg-blue-50/20 focus:bg-white focus:outline-none"
+                  />
+                  {/* Raccourcis de montants */}
+                  <div className="flex flex-wrap gap-1.5 pt-1">
+                    {[1000, 2000, 5000, 10000, 20000, 50000].map(val => (
+                      <button
+                        key={val}
+                        type="button"
+                        onClick={() => setReglementModal(prev => ({ ...prev, amount: String((parseFloat(prev.amount) || 0) + val) }))}
+                        className="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 font-mono font-bold text-xs"
+                      >
+                        +{val >= 1000 ? `${val / 1000}k` : val}
+                      </button>
+                    ))}
+                    <button
+                      type="button"
+                      onClick={() => setReglementModal(prev => ({ ...prev, amount: "" }))}
+                      className="px-2 py-1 rounded-lg bg-red-50 text-red-600 text-xs font-bold"
+                    >
+                      Effacer
+                    </button>
+                  </div>
+                </div>
+
+                {/* Calcul du Nouveau Solde en temps réel */}
+                {(() => {
+                  const s = Number(reglementModal.client?.solde || 0);
+                  const p = parseFloat(reglementModal.amount) || 0;
+                  const newSolde = s - p;
+                  return (
+                    <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 text-xs space-y-1">
+                      <div className="flex justify-between text-slate-600">
+                        <span>Solde actuel :</span>
+                        <span className="font-mono font-bold">{fmtMoney(s)}</span>
+                      </div>
+                      <div className="flex justify-between text-blue-700 font-bold">
+                        <span>Versement déduit :</span>
+                        <span className="font-mono">- {fmtMoney(p)}</span>
+                      </div>
+                      <div className="flex justify-between pt-1 border-t border-slate-200 font-extrabold text-sm">
+                        <span>Nouveau solde prévu :</span>
+                        <span className={`font-mono ${newSolde < 0 ? "text-red-600" : "text-emerald-700"}`}>
+                          {fmtMoney(newSolde)} {newSolde < 0 ? "(Il doit encore)" : newSolde > 0 ? "(Crédit en sa faveur)" : "(Soldé ✓)"}
+                        </span>
+                      </div>
+                    </div>
+                  );
+                })()}
+
+                {/* Mode de règlement & Remarque */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
+                  <div>
+                    <label className="font-bold text-slate-700 block mb-1">Mode d'encaissement</label>
+                    <select
+                      value={reglementModal.payment_method}
+                      onChange={e => setReglementModal(prev => ({ ...prev, payment_method: e.target.value }))}
+                      className="w-full px-3 py-2 rounded-xl border border-slate-300 font-semibold"
+                    >
+                      <option value="ESPECES">💵 Espèces (Caisse Magasin)</option>
+                      <option value="VIREMENT">🏦 Virement bancaire / CCP</option>
+                      <option value="CHEQUE">📑 Chèque</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="font-bold text-slate-700 block mb-1">Note / Observation</label>
+                    <input
+                      type="text"
+                      placeholder="Ex: Versement partiel, chèque..."
+                      value={reglementModal.notes}
+                      onChange={e => setReglementModal(prev => ({ ...prev, notes: e.target.value }))}
+                      className="w-full px-3 py-2 rounded-xl border border-slate-300"
+                    />
+                  </div>
+                </div>
+
+                {/* Actions */}
+                <div className="grid grid-cols-2 gap-2.5 pt-2 border-t border-slate-100">
+                  <button
+                    type="button"
+                    disabled={reglementModal.submitting}
+                    onClick={() => setReglementModal(prev => ({ ...prev, open: false }))}
+                    className="btn-touch py-3 rounded-xl border border-slate-300 text-slate-700 font-bold text-xs"
+                  >
+                    Annuler
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={reglementModal.submitting}
+                    className="btn-touch py-3 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-extrabold text-xs shadow-md flex items-center justify-center gap-2"
+                  >
+                    {reglementModal.submitting ? (
+                      <span className="animate-spin">⏳</span>
+                    ) : (
+                      <span>✓ Valider & Encaisser</span>
+                    )}
+                  </button>
+                </div>
+              </form>
+            </div>
+          )}
+
+          {/* ==================== POPUP SUCCÈS RÈGLEMENT / REÇU PDF ==================== */}
+          {reglementSuccess && (
+            <div className="fixed inset-0 z-[65] bg-slate-900/70 backdrop-blur-sm flex items-center justify-center p-4" onClick={() => setReglementSuccess(null)}>
+              <div className="card w-full max-w-sm p-6 text-center space-y-4 rounded-2xl bg-white shadow-2xl" onClick={e => e.stopPropagation()}>
+                <div className="w-14 h-14 mx-auto rounded-full bg-emerald-100 text-emerald-600 flex items-center justify-center text-2xl font-bold">
+                  ✓
+                </div>
+                <div>
+                  <h3 className="text-lg font-black text-slate-900">Règlement Validé !</h3>
+                  <p className="text-xs text-slate-500 mt-1">
+                    Bon N° <strong className="font-mono text-slate-800 font-bold">{reglementSuccess.bon_number}</strong> enregistré dans la caisse et l'historique PC.
+                  </p>
+                </div>
+                <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-800 font-mono font-bold">
+                  Nouveau Solde : {fmtMoney(reglementSuccess.nouveau_solde)}
+                </div>
+                <div className="space-y-2 pt-2">
+                  {reglementSuccess.pdf_url && (
+                    <a
+                      href={reglementSuccess.pdf_url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="btn-touch w-full py-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold text-xs flex items-center justify-center gap-2 shadow"
+                    >
+                      <span>📄</span> Imprimer / Voir le Reçu PDF
+                    </a>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => setReglementSuccess(null)}
+                    className="btn-touch w-full py-2.5 rounded-xl border border-slate-300 text-slate-700 font-bold text-xs"
+                  >
+                    Fermer
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
+
           {codeModal && (
             <div className="fixed inset-0 z-[60] bg-slate-900/70 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4" onClick={() => { if (!mustChange) setCodeModal(false); }}>
               <form onSubmit={handleChangeCode} className="card w-full sm:max-w-md p-5 space-y-3 rounded-t-3xl sm:rounded-2xl" onClick={e => e.stopPropagation()}>

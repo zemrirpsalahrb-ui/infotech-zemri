@@ -2177,3 +2177,165 @@ class AdminCreateSaleView(APIView):
             "message": f"Vente enregistrée avec succès ! Bon N° {bon_num}"
         }, status=status.HTTP_201_CREATED)
 
+
+class AdminClientReglementView(APIView):
+    """
+    Enregistre un Règlement / Versement de crédit client directement depuis le Dashboard :
+    - Diminue la dette du client (ex: 805 000 DA - 50 000 DA = 755 000 DA)
+    - Enregistre une commande de type REGLEMENT avec bon officiel
+    - Met à jour l'historique du client avec le versement
+    - Permet au logiciel LOGISZ PC de synchroniser le versement dans historique_vente et dans la recette du jour
+    - Retourne l'URL de téléchargement direct du Bon PDF
+    """
+    permission_classes = [IsAdminOrStaff]
+
+    @transaction.atomic
+    def post(self, request):
+        data = request.data or {}
+        client_name = str(data.get("client_name") or "").strip()
+        client_id = data.get("client_id")
+        code_web = str(data.get("code_web") or "").strip()
+        amount = to_dec(data.get("amount", 0))
+        payment_method = str(data.get("payment_method") or "CASH").strip()
+        notes = str(data.get("notes") or "Règlement de crédit").strip()
+
+        if not client_name:
+            return Response({"error": "Veuillez spécifier le nom du client."}, status=status.HTTP_400_BAD_REQUEST)
+        if amount <= Decimal("0.00"):
+            return Response({"error": "Le montant du versement doit être supérieur à 0 DA."}, status=status.HTTP_400_BAD_REQUEST)
+
+        # 1. Trouver le client et son ancien solde
+        snap = DesktopStoreSnapshot.objects.first()
+        matched_debtor = None
+        if snap and snap.top_debtors:
+            for c_item in snap.top_debtors:
+                if client_id and c_item.get("ide") == client_id:
+                    matched_debtor = c_item
+                    break
+                if code_web and str(c_item.get("code_web") or "").strip().upper() == code_web.upper():
+                    matched_debtor = c_item
+                    break
+                if str(c_item.get("nom") or "").strip().upper() == client_name.upper():
+                    matched_debtor = c_item
+                    break
+
+        ancien_solde = Decimal("0.00")
+        if matched_debtor:
+            ancien_solde = Decimal(str(matched_debtor.get("solde", 0)))
+        elif data.get("ancien_solde") is not None:
+            ancien_solde = to_dec(data.get("ancien_solde", 0))
+
+        # Nouveau solde = ancien solde - montant versé (baisse de dette)
+        nouveau_solde = ancien_solde - amount
+
+        import random
+        random_suffix = random.randint(100000, 999999)
+        bon_num = f"{random_suffix}"
+        order_uid = f"REG-{bon_num}"
+
+        financial_meta = {
+            "type": "REGLEMENT",
+            "amount_paid": float(amount),
+            "ancien_solde": float(ancien_solde),
+            "nouveau_solde": float(nouveau_solde),
+            "notes": notes,
+        }
+        notes_with_meta = f"{notes} <!--FINANCIAL_META:{json.dumps(financial_meta)}-->"
+
+        order = OnlineOrder.objects.create(
+            order_uid=order_uid,
+            customer_name=client_name,
+            customer_phone=matched_debtor.get("tel", "") if matched_debtor else "",
+            delivery_method="REGLEMENT",
+            payment_method=payment_method,
+            status="CONFIRMED",
+            subtotal=Decimal("0.00"),
+            total_amount=Decimal("0.00"),
+            pos_converted=False,
+            pos_bon_number=bon_num,
+            notes=notes_with_meta,
+        )
+
+        OnlineOrderItem.objects.create(
+            order=order,
+            product_reference="VERSEMENT",
+            product_name=f"Règlement de crédit ({notes})",
+            applied_unit_price=amount,
+            quantity=Decimal("1.00"),
+            line_total=amount,
+        )
+
+        bon_lines = [
+            {
+                "ref": "VERSEMENT",
+                "designation": f"Règlement de crédit ({notes})",
+                "qte": "1",
+                "prix": float(amount),
+                "total": float(amount),
+            }
+        ]
+
+        # Mise à jour CustomerProfile si existant
+        prof = CustomerProfile.objects.filter(desktop_client_name__iexact=client_name).first()
+        if not prof and matched_debtor and matched_debtor.get("tel"):
+            clean_phone = "".join(c for c in matched_debtor.get("tel", "") if c.isdigit())
+            if len(clean_phone) >= 8:
+                prof = CustomerProfile.objects.filter(phone__icontains=clean_phone).first()
+
+        if prof:
+            prof.desktop_balance = nouveau_solde
+            prof.last_invoice = bon_num
+            u_hist = prof.desktop_history or []
+            prof.desktop_history = [{
+                "bon": bon_num,
+                "date": timezone.now().strftime("%Y-%m-%d"),
+                "total": 0.0,
+                "verse": float(amount),
+                "ancien": float(ancien_solde),
+                "solde": float(nouveau_solde),
+                "credit_bon": 0.0,
+                "articles": f"Règlement de crédit ({notes})",
+                "lignes": bon_lines,
+            }] + u_hist[:29]
+            prof.save()
+
+        if snap:
+            if snap.top_debtors:
+                debtors = list(snap.top_debtors)
+                for d in debtors:
+                    if str(d.get("nom", "")).strip().lower() == client_name.lower():
+                        d["solde"] = float(nouveau_solde)
+                        d["derniere_facture"] = bon_num
+                        break
+                snap.top_debtors = debtors
+
+            recent = snap.recent_sales or []
+            recent.insert(0, {
+                "bon": bon_num,
+                "date": timezone.now().strftime("%Y-%m-%d"),
+                "client": client_name,
+                "total": 0.0,
+                "verse": float(amount),
+                "ancien": float(ancien_solde),
+                "solde": float(nouveau_solde),
+                "credit_bon": 0.0,
+                "caissier": request.user.username,
+                "articles": f"Règlement de crédit ({notes})",
+                "lignes": bon_lines,
+            })
+            snap.recent_sales = recent[:30]
+            snap.caisse_espece = (snap.caisse_espece or Decimal("0.00")) + amount
+            snap.nbr_bons_jour = (snap.nbr_bons_jour or 0) + 1
+            snap.save()
+
+        return Response({
+            "success": True,
+            "order_uid": order.order_uid,
+            "bon_number": bon_num,
+            "amount": str(amount),
+            "ancien_solde": str(ancien_solde),
+            "nouveau_solde": str(nouveau_solde),
+            "pdf_url": f"/api/v1/auth/bon-pdf/{bon_num}/",
+            "message": f"Règlement de {amount} DA enregistré avec succès pour {client_name} !"
+        }, status=status.HTTP_201_CREATED)
+
