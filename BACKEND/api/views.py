@@ -1113,6 +1113,10 @@ class DesktopOrdersListView(APIView):
         status_filter = request.query_params.get("status", "").strip().upper()
         if status_filter and status_filter != "ALL":
             qs = qs.filter(status=status_filter)
+        else:
+            include_cancelled = request.query_params.get("include_cancelled", "").strip().lower() in ("true", "1")
+            if not include_cancelled:
+                qs = qs.exclude(status__in=["CANCELLED", "REJECTED", "ANNULEE"])
         unconverted = request.query_params.get("unconverted_only", "").strip().lower()
         if unconverted in ("true", "1", "yes"):
             qs = qs.filter(pos_converted=False)
