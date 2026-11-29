@@ -1002,6 +1002,27 @@ if (typeof window !== "undefined") {
         loadMe();
       }, [token]);
 
+      // Auto-actualisation automatique du catalogue en direct
+      useEffect(() => {
+        const onVis = () => {
+          if (document.visibilityState === "visible") {
+            loadHomeAndProducts();
+          }
+        };
+        window.addEventListener("focus", onVis);
+        document.addEventListener("visibilitychange", onVis);
+        const intervalId = setInterval(() => {
+          if (document.visibilityState === "visible") {
+            loadHomeAndProducts();
+          }
+        }, 15000);
+        return () => {
+          window.removeEventListener("focus", onVis);
+          document.removeEventListener("visibilitychange", onVis);
+          clearInterval(intervalId);
+        };
+      }, []);
+
       useEffect(() => {
         localStorage.setItem("cctv_cart", JSON.stringify(cart));
       }, [cart]);

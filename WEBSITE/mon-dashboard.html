@@ -423,20 +423,34 @@
         }
       };
 
-      const reloadStoreMetrics = async () => {
+      const reloadStoreMetrics = async (silent = false) => {
         try {
-          setLoadingMetrics(true);
+          if (!silent) setLoadingMetrics(true);
           const res = await fetch(`${API_BASE}/admin/store-metrics/`, { headers: authHeaders });
           if (res.ok) {
             const data = await res.json();
             setStoreMetrics(data);
-            showToast("Chiffres du magasin actualisés", "success");
+            if (!silent) {
+              showToast("Chiffres du magasin actualisés", "success");
+            }
           }
         } catch (e) {
-          showToast("Erreur d'actualisation des métriques", "error");
+          if (!silent) {
+            showToast("Erreur d'actualisation des métriques", "error");
+          }
         } finally {
-          setLoadingMetrics(false);
+          if (!silent) setLoadingMetrics(false);
         }
+      };
+
+      const reloadOrdersSilently = async () => {
+        try {
+          const res = await fetch(`${API_BASE}/admin/dashboard/`, { headers: authHeaders });
+          if (res.ok) {
+            const d = await res.json();
+            setStats(d);
+          }
+        } catch (e) {}
       };
 
       const loadAllData = async () => {
@@ -481,6 +495,38 @@
       useEffect(() => {
         checkAuthAndLoad();
       }, [token]);
+
+      // ==================== ACTUALISATION AUTOMATIQUE EN DIRECT (TEMPS RÉEL) ====================
+      useEffect(() => {
+        if (!token) return;
+
+        // 1. Polling silencieux automatique toutes les 3 secondes pour répercuter les ventes PC instantanément
+        const intervalId = setInterval(() => {
+          reloadStoreMetrics(true);
+          if (section === "orders") {
+            reloadOrdersSilently();
+          }
+        }, 3000);
+
+        // 2. Actualisation immédiate quand l'onglet redevient actif ou lors du déverrouillage smartphone
+        const handleFocusOrVisible = () => {
+          if (document.visibilityState === "visible") {
+            reloadStoreMetrics(true);
+            if (section === "orders") {
+              reloadOrdersSilently();
+            }
+          }
+        };
+
+        document.addEventListener("visibilitychange", handleFocusOrVisible);
+        window.addEventListener("focus", handleFocusOrVisible);
+
+        return () => {
+          clearInterval(intervalId);
+          document.removeEventListener("visibilitychange", handleFocusOrVisible);
+          window.removeEventListener("focus", handleFocusOrVisible);
+        };
+      }, [token, section]);
 
       const handleLogin = async (e) => {
         e.preventDefault();
@@ -856,11 +902,22 @@
                   <div className="text-[11px] text-slate-500 truncate flex items-center gap-1.5">
                     <span className="w-2 h-2 rounded-full bg-emerald-500 inline-block shrink-0"></span>
                     <span className="truncate">{profile.username} • {counts.total} articles</span>
+                    <span className="inline-flex items-center gap-1 font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-1.5 py-0.5 rounded text-[10px]" title="Synchronisation automatique en direct">
+                      <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
+                      <span>En direct</span>
+                    </span>
                   </div>
                 </div>
               </div>
 
               <div className="flex items-center gap-1.5 shrink-0">
+                <span className="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-[11px] font-extrabold" title="Mise à jour automatique en temps réel">
+                  <span className="relative flex h-2 w-2">
+                    <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
+                    <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-500"></span>
+                  </span>
+                  <span>En direct</span>
+                </span>
                 <a
                   href="/"
                   className="px-2.5 sm:px-3 py-1.5 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-700 text-xs font-bold inline-flex items-center gap-1"
