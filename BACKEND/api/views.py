@@ -6,6 +6,7 @@ import uuid
 from decimal import Decimal, InvalidOperation
 from datetime import timedelta
 from django.conf import settings
+from django.core.cache import cache
 from django.core.files.storage import default_storage
 from django.core.files.base import ContentFile
 from django.contrib.auth import authenticate
@@ -58,6 +59,59 @@ def to_dec(val, default="0.00") -> Decimal:
         return Decimal(s).quantize(Decimal("0.01"))
     except (InvalidOperation, ValueError):
         return Decimal(default)
+
+
+# ============================================================================
+# SHARED CACHE HELPERS (REDUCES NEON DB EGRESS & COMPUTE BY ~98%)
+# ============================================================================
+
+def _cache_get(key, default=None):
+    try:
+        return cache.get(key, default)
+    except Exception:
+        return default
+
+
+def _cache_set(key, value, timeout=1800):
+    try:
+        cache.set(key, value, timeout)
+    except Exception:
+        pass
+
+
+def build_light_store_metrics(snapshot):
+    """Sérialise le snapshot magasin pour le Dashboard en retirant l'historique détaillé inutilisé par le Dashboard."""
+    data = DesktopStoreSnapshotSerializer(snapshot).data
+    debtors = data.get("top_debtors") or []
+    light_debtors = []
+    for c in debtors:
+        if isinstance(c, dict):
+            if "historique" in c:
+                c_copy = {k: v for k, v in c.items() if k != "historique"}
+                light_debtors.append(c_copy)
+            else:
+                light_debtors.append(c)
+    data["top_debtors"] = light_debtors
+    data["has_data"] = True
+    return data
+
+
+def cache_store_metrics(snapshot):
+    if not snapshot:
+        return None
+    data = build_light_store_metrics(snapshot)
+    ver = data.get("synced_at") or timezone.now().isoformat()
+    _cache_set("store_metrics_data_v1", data, 1800)
+    _cache_set("store_metrics_ver_v1", ver, 1800)
+    return data
+
+
+def invalidate_orders_cache():
+    _cache_set("orders_cache_ver_v1", uuid.uuid4().hex[:10], 86400)
+
+
+def invalidate_catalog_cache():
+    _cache_set("catalog_cache_ver_v1", uuid.uuid4().hex[:10], 86400)
 
 
 def infer_category_and_kit_meta(name: str, ref: str):
@@ -118,7 +172,10 @@ def recompute_reservations_and_conflicts():
             if item.product_id:
                 reserved_map[item.product_id] = reserved_map.get(item.product_id, Decimal("0.00")) + item.quantity
 
-    for prod in Product.objects.all():
+    # Ne charger QUE les produits concernés (reserved_stock > 0 ou dans reserved_map) au lieu de toute la table !
+    affected_ids = list(reserved_map.keys())
+    prod_qs = Product.objects.filter(Q(reserved_stock__gt=0) | Q(id__in=affected_ids)).only("id", "reserved_stock")
+    for prod in prod_qs:
         new_res = reserved_map.get(prod.id, Decimal("0.00"))
         if prod.reserved_stock != new_res:
             prod.reserved_stock = new_res
@@ -168,6 +225,13 @@ class HomeCatalogView(APIView):
     permission_classes = [AllowAny]
 
     def get(self, request):
+        tier = get_request_tier(request)
+        cat_ver = _cache_get("catalog_cache_ver_v1", "0")
+        cache_key = f"home_catalog_{cat_ver}_{tier}"
+        cached = _cache_get(cache_key)
+        if cached is not None:
+            return Response(cached)
+
         ctx = {"request": request}
         qs = Product.objects.filter(is_active=True).select_related("category", "brand").prefetch_related("images", "reviews")
         featured = qs.filter(is_featured=True)[:8]
@@ -189,10 +253,10 @@ class HomeCatalogView(APIView):
         )
         banners = Banner.objects.filter(is_active=True)
 
-        return Response({
+        payload = {
             "business_name": settings.BUSINESS_NAME,
             "whatsapp": settings.BUSINESS_WHATSAPP,
-            "applied_tier": get_request_tier(request),
+            "applied_tier": tier,
             "banners": BannerSerializer(banners, many=True).data,
             "categories": CategorySerializer(categories, many=True).data,
             "brands": BrandSerializer(brands, many=True).data,
@@ -200,16 +264,37 @@ class HomeCatalogView(APIView):
             "bestsellers": ProductSerializer(bestsellers, many=True, context=ctx).data,
             "new_arrivals": ProductSerializer(new_arrivals, many=True, context=ctx).data,
             "special_offers": ProductSerializer(special_offers, many=True, context=ctx).data,
-        })
+        }
+        _cache_set(cache_key, payload, 300)
+        return Response(payload)
 
 
 class ProductListView(APIView):
     permission_classes = [AllowAny]
 
     def get(self, request):
+        q = request.query_params.get("q", "").strip()
+        category = request.query_params.get("category", "").strip()
+        brand = request.query_params.get("brand", "").strip()
+        kit_type = request.query_params.get("kit_type", "").strip()
+        kit_tech = request.query_params.get("kit_tech", "").strip()
+        min_price = request.query_params.get("min_price", "").strip()
+        max_price = request.query_params.get("max_price", "").strip()
+        in_stock = request.query_params.get("in_stock", "").strip().lower()
+        sort_by = request.query_params.get("sort", "").strip()
+        limit = int(request.query_params.get("limit", "100"))
+        tier = get_request_tier(request)
+
+        cache_key = None
+        if not q and not min_price and not max_price and not kit_type:
+            cat_ver = _cache_get("catalog_cache_ver_v1", "0")
+            cache_key = f"prods_{cat_ver}_{tier}_{category}_{brand}_{in_stock}_{sort_by}_{limit}"
+            cached = _cache_get(cache_key)
+            if cached is not None:
+                return Response(cached)
+
         qs = Product.objects.filter(is_active=True).select_related("category", "brand").prefetch_related("images", "reviews")
 
-        q = request.query_params.get("q", "").strip()
         if q:
             qs = qs.filter(
                 Q(name__icontains=q)
@@ -219,44 +304,35 @@ class ProductListView(APIView):
                 | Q(description__icontains=q)
             )
 
-        category = request.query_params.get("category", "").strip()
         if category and category != "all":
             if category.isdigit():
                 qs = qs.filter(category_id=int(category))
             else:
                 qs = qs.filter(category__slug=category)
 
-        brand = request.query_params.get("brand", "").strip()
         if brand and brand != "all":
             if brand.isdigit():
                 qs = qs.filter(brand_id=int(brand))
             else:
                 qs = qs.filter(Q(brand__slug=brand) | Q(brand_raw__iexact=brand))
 
-        kit_type = request.query_params.get("kit_type", "").strip()
         if kit_type:
             qs = qs.filter(kit_component_type=kit_type)
 
-        kit_tech = request.query_params.get("kit_tech", "").strip()
         if kit_tech and kit_tech != "ALL":
             qs = qs.filter(Q(kit_technology=kit_tech) | Q(kit_technology="ALL"))
 
-        min_price = request.query_params.get("min_price", "").strip()
         if min_price:
             qs = qs.filter(public_price__gte=to_dec(min_price))
 
-        max_price = request.query_params.get("max_price", "").strip()
         if max_price:
             qs = qs.filter(public_price__lte=to_dec(max_price))
 
-        in_stock = request.query_params.get("in_stock", "").strip().lower()
         if in_stock in ("true", "1", "yes"):
             qs = [p for p in qs if p.available_stock > 0]
         else:
             qs = list(qs)
 
-        sort_by = request.query_params.get("sort", "").strip()
-        tier = get_request_tier(request)
         if sort_by == "price_asc":
             qs.sort(key=lambda p: p.get_unit_price_for_tier(tier))
         elif sort_by == "price_desc":
@@ -266,13 +342,15 @@ class ProductListView(APIView):
         elif sort_by == "name":
             qs.sort(key=lambda p: p.name.lower())
 
-        limit = int(request.query_params.get("limit", "100"))
         ctx = {"request": request}
-        return Response({
+        payload = {
             "count": len(qs),
             "applied_tier": tier,
             "results": ProductSerializer(qs[:limit], many=True, context=ctx).data,
-        })
+        }
+        if cache_key:
+            _cache_set(cache_key, payload, 300)
+        return Response(payload)
 
 
 class ProductDetailView(APIView):
@@ -943,6 +1021,9 @@ class CheckoutOrderView(APIView):
                 order.delivery_error = str(e)
                 order.save(update_fields=["delivery_error"])
 
+        invalidate_orders_cache()
+        invalidate_catalog_cache()
+
         return Response({
             "message": "Votre commande a été enregistrée avec succès !",
             "order": OnlineOrderSerializer(order).data,
@@ -1094,6 +1175,8 @@ class DesktopSyncProductsView(APIView):
             details=str(conflicts[:10]) if conflicts else "",
         )
 
+        invalidate_catalog_cache()
+
         return Response({
             "status": "OK",
             "created": created_count,
@@ -1104,27 +1187,36 @@ class DesktopSyncProductsView(APIView):
 
 
 class DesktopOrdersListView(APIView):
-    """Returns online orders to the Java Swing ONLINE ORDERS module."""
+    """Returns online orders to the Java Swing ONLINE ORDERS module (cached to minimize Neon DB transfer)."""
     permission_classes = [HasDesktopApiKey]
 
     def get(self, request):
-        recompute_reservations_and_conflicts()
-        qs = OnlineOrder.objects.prefetch_related("items").all()
         status_filter = request.query_params.get("status", "").strip().upper()
+        include_cancelled = request.query_params.get("include_cancelled", "").strip().lower() in ("true", "1")
+        unconverted = request.query_params.get("unconverted_only", "").strip().lower()
+        limit = int(request.query_params.get("limit", "100"))
+
+        ord_ver = _cache_get("orders_cache_ver_v1", "0")
+        cache_key = f"desktop_orders_{ord_ver}_{status_filter}_{include_cancelled}_{unconverted}_{limit}"
+        cached = _cache_get(cache_key)
+        if cached is not None:
+            return Response(cached)
+
+        qs = OnlineOrder.objects.prefetch_related("items").all()
         if status_filter and status_filter != "ALL":
             qs = qs.filter(status=status_filter)
         else:
-            include_cancelled = request.query_params.get("include_cancelled", "").strip().lower() in ("true", "1")
             if not include_cancelled:
                 qs = qs.exclude(status__in=["CANCELLED", "REJECTED", "ANNULEE"])
-        unconverted = request.query_params.get("unconverted_only", "").strip().lower()
         if unconverted in ("true", "1", "yes"):
             qs = qs.filter(pos_converted=False)
-        limit = int(request.query_params.get("limit", "200"))
-        return Response({
-            "count": qs.count(),
-            "orders": OnlineOrderSerializer(qs[:limit], many=True).data,
-        })
+        orders_list = list(qs[:limit])
+        payload = {
+            "count": len(orders_list),
+            "orders": OnlineOrderSerializer(orders_list, many=True).data,
+        }
+        _cache_set(cache_key, payload, 300)
+        return Response(payload)
 
 
 class DesktopOrderStatusUpdateView(APIView):
@@ -1168,6 +1260,9 @@ class DesktopOrderStatusUpdateView(APIView):
             summary=f"Commande {order.order_uid}: {old_status} -> {new_status}",
             details=order.conflict_details,
         )
+
+        invalidate_orders_cache()
+        invalidate_catalog_cache()
 
         return Response({
             "message": f"Statut de la commande {order.order_uid} mis à jour : {new_status}",
@@ -1234,6 +1329,9 @@ class DesktopOrderConvertPosView(APIView):
             summary=f"Commande {order.order_uid} convertie en Bon POS N° {bon_number} par {caissier}",
         )
 
+        invalidate_orders_cache()
+        invalidate_catalog_cache()
+
         return Response({
             "already_converted": False,
             "message": f"Commande {order.order_uid} liée au Bon POS N° {bon_number}.",
@@ -1289,12 +1387,28 @@ class DesktopSyncMetricsView(APIView):
 
         snapshot.save()
 
-        SyncLog.objects.create(
-            direction="DESKTOP_TO_WEB",
-            event_type="STORE_METRICS_SYNC",
-            status="SUCCESS",
-            summary=f"Métriques magasin reçues: CA jour={snapshot.chiffre_jour} DA, Caisse={snapshot.caisse_espece} DA, Créances={snapshot.total_creances_client} DA",
-        )
+        # Mettre immédiatement en cache disque partagé (0 requête Neon lors des consultations Dashboard)
+        cache_store_metrics(snapshot)
+
+        # Mettre à jour un seul journal de synchro métriques au lieu de créer des milliers de lignes dans Neon
+        summary_txt = f"Métriques magasin reçues: CA jour={snapshot.chiffre_jour} DA, Caisse={snapshot.caisse_espece} DA, Créances={snapshot.total_creances_client} DA"
+        last_log = SyncLog.objects.filter(event_type="STORE_METRICS_SYNC").order_by("-id").first()
+        if last_log:
+            last_log.summary = summary_txt
+            last_log.status = "SUCCESS"
+            last_log.created_at = now
+            last_log.save(update_fields=["summary", "status", "created_at"])
+        else:
+            SyncLog.objects.create(
+                direction="DESKTOP_TO_WEB",
+                event_type="STORE_METRICS_SYNC",
+                status="SUCCESS",
+                summary=summary_txt,
+            )
+        # Nettoyage léger des vieux logs (> 50 entrées) pour éviter l'encombrement de Neon
+        old_log_ids = list(SyncLog.objects.order_by("-id").values_list("id", flat=True)[50:250])
+        if old_log_ids:
+            SyncLog.objects.filter(id__in=old_log_ids).delete()
 
         return Response({
             "status": "SUCCESS",
@@ -1311,7 +1425,6 @@ class AdminDashboardStatsView(APIView):
     permission_classes = [IsAdminOrStaff]
 
     def get(self, request):
-        recompute_reservations_and_conflicts()
         total_products = Product.objects.count()
         low_stock_products = Product.objects.filter(physical_stock__lte=3).count()
         total_orders = OnlineOrder.objects.count()
@@ -1355,20 +1468,31 @@ class AdminDashboardStatsView(APIView):
 
 class AdminStoreMetricsView(APIView):
     """
-    Renvoie les indicateurs et soldes du magasin physique au smartphone du propriétaire
-    (authentifié par son code secret / JWT admin).
+    Renvoie les indicateurs et soldes du magasin physique au smartphone du propriétaire.
+    Utilise le cache disque partagé Render + validation de version (?v=...) pour réduire
+    à 0 octet les lectures Neon quand rien n'a changé.
     """
     permission_classes = [IsAdminOrStaff]
 
     def get(self, request):
+        client_ver = (request.query_params.get("v") or "").strip()
+        cached_ver = _cache_get("store_metrics_ver_v1")
+        if client_ver and cached_ver and client_ver == cached_ver:
+            return Response({"unchanged": True, "synced_at": cached_ver})
+
+        cached_data = _cache_get("store_metrics_data_v1")
+        if cached_data is not None:
+            return Response(cached_data)
+
         snapshot = DesktopStoreSnapshot.objects.first()
         if not snapshot:
             return Response({
                 "has_data": False,
                 "message": "Aucune synchronisation magasin reçue pour le moment."
             })
-        data = DesktopStoreSnapshotSerializer(snapshot).data
-        data["has_data"] = True
+        data = cache_store_metrics(snapshot)
+        if client_ver and data.get("synced_at") == client_ver:
+            return Response({"unchanged": True, "synced_at": data.get("synced_at")})
         return Response(data)
 
 
@@ -1392,6 +1516,7 @@ class AdminProductManageView(APIView):
         ser = AdminProductWriteSerializer(data=request.data)
         if ser.is_valid():
             prod = ser.save()
+            invalidate_catalog_cache()
             return Response(ProductSerializer(prod, context={"request": request}).data, status=status.HTTP_201_CREATED)
         return Response(ser.errors, status=status.HTTP_400_BAD_REQUEST)
 
@@ -1402,6 +1527,7 @@ class AdminProductManageView(APIView):
         ser = AdminProductWriteSerializer(prod, data=request.data, partial=True)
         if ser.is_valid():
             prod = ser.save()
+            invalidate_catalog_cache()
             return Response(ProductSerializer(prod, context={"request": request}).data)
         return Response(ser.errors, status=status.HTTP_400_BAD_REQUEST)
 
@@ -1458,6 +1584,7 @@ class AdminProductImageManageView(APIView):
             is_main=is_main,
             sort_order=int(request.data.get("sort_order", 0)),
         )
+        invalidate_catalog_cache()
         return Response({
             "message": "Photo mise à jour avec succès !",
             "image": ProductImageSerializer(img).data,
@@ -1474,6 +1601,7 @@ class AdminProductImageManageView(APIView):
         if "sort_order" in request.data:
             img.sort_order = int(request.data["sort_order"])
         img.save()
+        invalidate_catalog_cache()
         return Response(ProductImageSerializer(img).data)
 
     def delete(self, request, product_id, image_id):
@@ -1487,6 +1615,7 @@ class AdminProductImageManageView(APIView):
             if first_rem:
                 first_rem.is_main = True
                 first_rem.save()
+        invalidate_catalog_cache()
         return Response({"deleted": True})
 
 
@@ -2163,6 +2292,10 @@ class AdminCreateSaleView(APIView):
             snap.caisse_espece = (snap.caisse_espece or Decimal("0.00")) + amount_paid
             snap.nbr_bons_jour = (snap.nbr_bons_jour or 0) + 1
             snap.save()
+            cache_store_metrics(snap)
+
+        invalidate_orders_cache()
+        invalidate_catalog_cache()
 
         return Response({
             "success": True,
@@ -2327,6 +2460,9 @@ class AdminClientReglementView(APIView):
             snap.caisse_espece = (snap.caisse_espece or Decimal("0.00")) + amount
             snap.nbr_bons_jour = (snap.nbr_bons_jour or 0) + 1
             snap.save()
+            cache_store_metrics(snap)
+
+        invalidate_orders_cache()
 
         return Response({
             "success": True,

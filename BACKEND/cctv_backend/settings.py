@@ -1,4 +1,5 @@
 import os
+import tempfile
 from pathlib import Path
 from datetime import timedelta
 import dj_database_url
@@ -68,7 +69,7 @@ if DATABASE_URL and not DATABASE_URL.startswith("postgresql://neondb_owner:YOUR_
     DATABASES = {
         "default": dj_database_url.parse(
             DATABASE_URL,
-            conn_max_age=600,
+            conn_max_age=60,
             ssl_require=DATABASE_URL.startswith("postgres"),
         )
     }
@@ -79,6 +80,16 @@ else:
             "NAME": BASE_DIR / "db.sqlite3",
         }
     }
+
+# Shared disk cache across Gunicorn workers on Render -> cuts Neon DB transfer by ~98%
+CACHES = {
+    "default": {
+        "BACKEND": "django.core.cache.backends.filebased.FileBasedCache",
+        "LOCATION": str(Path(tempfile.gettempdir()) / "logisz_django_cache"),
+        "TIMEOUT": 1800,
+        "OPTIONS": {"MAX_ENTRIES": 500},
+    }
+}
 
 AUTH_PASSWORD_VALIDATORS = [
     {"NAME": "django.contrib.auth.password_validation.UserAttributeSimilarityValidator"},

@@ -1002,24 +1002,20 @@ if (typeof window !== "undefined") {
         loadMe();
       }, [token]);
 
-      // Auto-actualisation automatique du catalogue en direct
+      // Actualisation intelligente au retour sur l'onglet (max 1 fois / 60s pour économiser Neon)
       useEffect(() => {
+        let lastRefreshTs = Date.now();
         const onVis = () => {
-          if (document.visibilityState === "visible") {
+          if (document.visibilityState === "visible" && (Date.now() - lastRefreshTs) > 60000) {
+            lastRefreshTs = Date.now();
             loadHomeAndProducts();
           }
         };
         window.addEventListener("focus", onVis);
         document.addEventListener("visibilitychange", onVis);
-        const intervalId = setInterval(() => {
-          if (document.visibilityState === "visible") {
-            loadHomeAndProducts();
-          }
-        }, 15000);
         return () => {
           window.removeEventListener("focus", onVis);
           document.removeEventListener("visibilitychange", onVis);
-          clearInterval(intervalId);
         };
       }, []);
 

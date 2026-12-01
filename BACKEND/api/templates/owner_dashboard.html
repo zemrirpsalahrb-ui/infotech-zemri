@@ -423,12 +423,23 @@
         }
       };
 
+      const lastSyncedAtRef = useRef("");
+
       const reloadStoreMetrics = async (silent = false) => {
         try {
           if (!silent) setLoadingMetrics(true);
-          const res = await fetch(`${API_BASE}/admin/store-metrics/`, { headers: authHeaders });
+          const vParam = (silent && lastSyncedAtRef.current)
+            ? `?v=${encodeURIComponent(lastSyncedAtRef.current)}`
+            : "";
+          const res = await fetch(`${API_BASE}/admin/store-metrics/${vParam}`, { headers: authHeaders });
           if (res.ok) {
             const data = await res.json();
+            if (data && data.unchanged) {
+              return;
+            }
+            if (data && data.synced_at) {
+              lastSyncedAtRef.current = data.synced_at;
+            }
             setStoreMetrics(data);
             if (!silent) {
               showToast("Chiffres du magasin actualisés", "success");
@@ -479,6 +490,9 @@
           if (rAcc.ok) setAccounts(await rAcc.json());
           if (rMetrics && rMetrics.ok) {
             const met = await rMetrics.json();
+            if (met && met.synced_at) {
+              lastSyncedAtRef.current = met.synced_at;
+            }
             setStoreMetrics(met);
           }
           try {
@@ -496,17 +510,18 @@
         checkAuthAndLoad();
       }, [token]);
 
-      // ==================== ACTUALISATION AUTOMATIQUE EN DIRECT (TEMPS RÉEL) ====================
+      // ==================== ACTUALISATION AUTOMATIQUE EN DIRECT (ULTRA-ÉCONOME NEON) ====================
       useEffect(() => {
         if (!token) return;
 
-        // 1. Polling silencieux automatique toutes les 3 secondes pour répercuter les ventes PC instantanément
+        // 1. Vérification légère toutes les 8s UNIQUEMENT si la page est visible (renvoie ~60 octets / 0 requête Neon si rien n'a changé)
         const intervalId = setInterval(() => {
+          if (document.visibilityState !== "visible") return;
           reloadStoreMetrics(true);
           if (section === "orders") {
             reloadOrdersSilently();
           }
-        }, 3000);
+        }, 8000);
 
         // 2. Actualisation immédiate quand l'onglet redevient actif ou lors du déverrouillage smartphone
         const handleFocusOrVisible = () => {
